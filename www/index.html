@@ -108,6 +108,27 @@ button.alt{background:#eef4ff;color:#14532d;border:1px solid #6d8fd1;font-size:1
       }, box.firstElementChild.firstElementChild);
     });
   }
+  /* app.html स्वतःचा डेटा gp-data-load / gp-data-save ने वाचतो-लिहितो; निवडलेल्या GP चाच डेटा त्याला द्यायचा */
+  function scopeIpc() {
+    var R = window.require, SHARED = ['GP_MOBILE_DEV', 'GP_MOBILE_ACT', 'GP_USER'];
+    window.require = function (m) {
+      var x = R.apply(this, arguments);
+      if (m !== 'electron' || !x || !x.ipcRenderer) return x;
+      var ipc = x.ipcRenderer, w = {};
+      for (var k in ipc) w[k] = typeof ipc[k] === 'function' ? ipc[k].bind(ipc) : ipc[k];
+      function view() { var d = window.__GP_DISK, o = {}; SHARED.forEach(function (k) { if (k in d) o[k] = d[k]; }); Object.keys(d).forEach(function (k) { if (k.indexOf(PRE) === 0) o[k.slice(PRE.length)] = d[k]; }); return o; }
+      function merge(a) { var d = window.__GP_DISK; if (a === d) return d; Object.keys(d).forEach(function (k) { if (k.indexOf(PRE) === 0) delete d[k]; }); Object.keys(a || {}).forEach(function (k) { d[SHARED.indexOf(k) < 0 ? PRE + k : k] = a[k]; }); return d; }
+      ['send', 'sendSync', 'invoke'].forEach(function (n) {
+        if (!ipc[n]) return;
+        w[n] = function (ch, arg) {
+          if (PRE && ch === 'gp-data-load') { var v = view(); return n === 'invoke' ? Promise.resolve(v) : v; }
+          if (PRE && ch === 'gp-data-save') return ipc[n](ch, merge(arg));
+          return ipc[n].apply(ipc, arguments);
+        };
+      });
+      return Object.assign({}, x, { ipcRenderer: w });
+    };
+  }
   function launch() {
     box.textContent = '⏳ लोड होत आहे…';
     fetch('app.html').then(function (r) { if (!r.ok) throw new Error('app.html ' + r.status); return r.text(); }).then(function (h) {
@@ -116,8 +137,9 @@ button.alt{background:#eef4ff;color:#14532d;border:1px solid #6d8fd1;font-size:1
       document.open(); document.write(h); document.close();
     }).catch(function (e) { box.textContent = '⚠️ सुरू करता आले नाही: ' + e.message; });
   }
-  GPWeb.boot().then(function () { installStore(); home(); });
+  GPWeb.boot().then(function () { installStore(); scopeIpc(); home(); });
 })();
 </script>
+<script src="theme.js"></script>
 </body>
 </html>
