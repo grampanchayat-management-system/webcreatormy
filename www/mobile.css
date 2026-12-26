@@ -1,0 +1,42 @@
+/* मोबाईल/छोट्या स्क्रीनसाठी अतिरिक्त सुधारणा (फक्त web आवृत्तीत जोडली जाते) */
+html{-webkit-text-size-adjust:100%}
+body{padding-bottom:env(safe-area-inset-bottom)}
+@media(max-width:700px){
+  .hdr-top{padding:6px 10px;gap:8px}
+  .hdr-info h1{font-size:13.5px}.hdr-info p{font-size:10px}.hdr-gp{font-size:11.5px}
+  .hdr-right{gap:6px}
+  .nav{padding:3px 6px}
+  .nav button,.nav a,.nav .nb{white-space:nowrap}
+  .main{padding:8px}
+  .card{padding:12px;border-radius:10px}
+  .card-title{font-size:14px;flex-wrap:wrap;gap:6px}
+  input,select,textarea{font-size:16px!important}
+  .btn{min-height:38px}
+  .tabs .tab{padding:8px 12px;font-size:13px}
+  .tbl-wrap,.table-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+  table{font-size:12px}
+  .stats{grid-template-columns:repeat(2,1fr)}
+  .fgrid{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}
+  #gpLicenseWatermark{display:none}
+}
+
+/* ── Masters पान: मोबाईल स्क्रीनमध्ये बसवणे ── */
+@media(max-width:700px){
+  #pg-masters{max-width:100%;overflow-x:hidden}
+  #pg-masters *{box-sizing:border-box}
+  #pg-masters .fgrid,
+  #pg-masters [style*="grid-template-columns"]{grid-template-columns:minmax(0,1fr)!important}
+  #pg-masters [style*="grid-template-columns"]>*,
+  #pg-masters .fg{min-width:0;grid-column:auto!important}
+  #pg-masters input:not([type=checkbox]):not([type=radio]),
+  #pg-masters select,
+  #pg-masters textarea{max-width:100%!important;min-width:0}
+  #pg-masters img,#pg-masters canvas,#pg-masters iframe{max-width:100%}
+  #pg-masters [style*="display:flex"]{flex-wrap:wrap}
+  #pg-masters pre,#pg-masters code{white-space:pre-wrap;word-break:break-all}
+  #pg-masters{overflow-wrap:anywhere}
+  #pg-masters .tabs .tab{flex:1 1 100%;text-align:center}
+  #pg-masters table{width:100%!important;table-layout:fixed;font-size:11.5px!important}
+  #pg-masters table th,#pg-masters table td{width:auto!important;min-width:0!important;padding:5px 3px!important;white-space:normal!important}
+  #pg-masters table input:not([type=checkbox]):not([type=radio]){width:100%!important;padding:5px 3px!important}
+}

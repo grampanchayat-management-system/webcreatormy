@@ -1,0 +1,8 @@
+{
+  "appId": "in.grampanchayat.website.master",
+  "appName": "GP वेबसाईट Master",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  }
+}

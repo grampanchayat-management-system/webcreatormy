@@ -1,0 +1,59 @@
+(function(){
+var S=[['🏠 मुखपृष्ठ','marquee-text home-text home-photo-preview logo-preview'],['ℹ️ पंचायत','panch-text'],['📜 योजना','schemes-list'],['📢 सूचना','notices-list notice-pdfs-list'],['📋 सनद','charter-list'],['⚖️ माहिती अधिकार','rti-officer rti-desig rti-phone rti-email rti-appellate rti-appellate-contact rti-addr'],['🏗️ सुविधा','infra-grid'],['👥 लोकसंख्या','pop-grid'],['🧑‍💼 पदाधिकारी','people-list committee-tbl'],['🚧 प्रकल्प','pj-list'],['🖼️ गॅलरी','gallery-grid'],['📞 संपर्क','contact-phone contact-email contact-addr']];
+var $=function(i){return document.getElementById('wb-'+i)};
+function score(e){if(!e)return null;if(e.tagName==='IMG')return e.getAttribute('src')&&e.style.display!=='none'?1:0;
+ if(/^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName))return e.value.trim()?1:0;
+ var f=e.querySelectorAll('input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=hidden]):not([type=button]),textarea');
+ if(f.length)return [].filter.call(f,function(x){return x.value.trim()}).length/f.length;
+ return e.querySelector('img,button,a')?1:0}
+function copy(t){var a=document.createElement('textarea');a.value=t;document.body.appendChild(a);a.select();document.execCommand('copy');a.remove()}
+function tokens(){['gh-token','complaint-token'].forEach(function(id){var i=$(id);if(!i||i.dataset.cp)return;i.dataset.cp=1;var d=document.createElement('div');
+ [['📋 टोकन कॉपी',function(b){if(!i.value)return;copy(i.value);b.textContent='✅ कॉपी झाले';setTimeout(function(){b.textContent='📋 टोकन कॉपी'},1500)}],['👁 दाखवा/लपवा',function(){i.type=i.type==='password'?'text':'password'}]].forEach(function(x){var b=document.createElement('button');b.type='button';b.className='btn btn-out';b.textContent=x[0];b.style.margin='4px 6px 0 0';b.onclick=function(){x[1](b)};d.appendChild(b)});
+ i.insertAdjacentElement('afterend',d)})}
+function dash(){var pg=document.getElementById('pg-website');if(!pg)return;tokens();var d=document.getElementById('gp-dash');
+ if(!d){d=document.createElement('div');d.id='gp-dash';var m={};try{m=JSON.parse(localStorage.getItem('GP_MASTERS'))||{}}catch(e){}
+  var h=document.createElement('div');h.style.cssText='background:#eef4ff;border-radius:10px;padding:10px;font-weight:700;margin-bottom:8px;user-select:none';h.textContent='📍 गाव: '+(m['s-gp']||'-')+' | तालुका: '+(m['s-tal']||'-')+' | जिल्हा: '+(m['s-dist']||'-');d.appendChild(h);
+  var g=document.createElement('div');g.style.cssText='display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:10px;margin-bottom:14px';
+  S.forEach(function(s){var p=s[0].indexOf(' '),b=document.createElement('button');b.type='button';b.style.cssText='border:0;background:#fff;color:#111;border-radius:16px;box-shadow:0 1px 5px #0003;padding:10px 6px;font-family:inherit';
+   b.innerHTML='<div style="font-size:30px">'+s[0].slice(0,p)+'</div><div style="font-size:12px;min-height:32px">'+s[0].slice(p+1)+'</div><div style="height:7px;background:#e5e7eb;border-radius:4px;overflow:hidden"><i style="display:block;height:100%"></i></div><small></small>';
+   b.onclick=function(){var e=$(s[1].split(' ')[0]);if(e)(e.closest('.card')||e.parentElement).scrollIntoView({behavior:'smooth'})};g.appendChild(b)});
+  d.appendChild(g);pg.insertBefore(d,pg.firstChild)}
+ d.lastChild.childNodes.forEach(function(b,n){var v=S[n][1].split(' ').map(function(i){return score($(i))}).filter(function(x){return x!==null}),p=v.length?Math.round(100*v.reduce(function(a,c){return a+c},0)/v.length):0,bar=b.querySelector('i');
+  bar.style.width=p+'%';bar.style.background=p<40?'#dc2626':p<75?'#eab308':'#16a34a';b.querySelector('small').textContent=p+'%'})}
+setInterval(dash,1500)})();
+
+/* नागरिकांची सनद: ७ दाखले आधीपासून भरलेले (वापरकर्ता बदलू शकतो) */
+(function(){
+var N=['जन्म दाखला','मृत्यू दाखला','विवाह नोंदणी दाखला','नमुना ८ उतारा','येणे बाकी नाही (ना-थकबाकी) दाखला','दारिद्र्य रेषेखालील (BPL) दाखला','निराधार दाखला'];
+var V={days:'७ दिवस',fee:'२०',officer:'ग्रामपंचायत अधिकारी'};
+function fill(){var d=loadWebsiteData(),l=d.charter||[];
+ N.forEach(function(n){var r=l.filter(function(x){return String(x.service||'').trim()===n})[0];if(!r){r={service:n};l.push(r)}
+  for(var k in V)if(!String(r[k]||'').trim())r[k]=V[k]});
+ d.charter=l;saveWebsiteData(d);wbRenderList('charter',l)}
+window.wbCharterDefaults=fill;
+var t=setInterval(function(){var e=document.getElementById('wb-charter-list');
+ if(!e||!e.offsetParent||typeof loadWebsiteData!=='function')return;clearInterval(t);
+ var n=e.parentElement.querySelector('.note-s');if(n&&n.textContent.indexOf('आपोआप')>-1)n.textContent='७ दाखले कालावधी, शुल्क व अधिकाऱ्यासह आधीच भरलेले आहेत. हवे तसे बदलू शकता.';
+ if(!localStorage.getItem('GP_CHARTER7')){fill();localStorage.setItem('GP_CHARTER7','1')}},1000)})();
+
+/* नोटीस बोर्ड: प्रत्येक सूचनेसोबत PDF किंवा फोटो */
+(function(){
+var MB=1048576,esc=function(s){return String(s||'').replace(/[&<>"]/g,function(c){return'&#'+c.charCodeAt(0)+';'})};
+function set(i,att){var d=loadWebsiteData();if(!d.notices||!d.notices[i])return;if(att)d.notices[i].att=att;else delete d.notices[i].att;saveWebsiteData(d);wbRenderList('notices',d.notices)}
+function pick(i,f){if(!f)return;var r=new FileReader();
+ if(/^image\//.test(f.type)){r.onload=function(){var m=new Image();m.onload=function(){var k=Math.min(1,1200/Math.max(m.width,m.height)),c=document.createElement('canvas');c.width=Math.round(m.width*k);c.height=Math.round(m.height*k);var x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(m,0,0,c.width,c.height);set(i,{name:f.name,data:c.toDataURL('image/jpeg',0.75)})};m.onerror=function(){showToast('⚠️ हा फोटो उघडता आला नाही')};m.src=r.result};r.readAsDataURL(f)}
+ else if(f.type==='application/pdf'||/\.pdf$/i.test(f.name)){if(f.size>2*MB)return showToast('⚠️ PDF २ MB पेक्षा लहान हवी');r.onload=function(){set(i,{name:f.name,data:'data:application/pdf;base64,'+String(r.result).split(',')[1]})};r.readAsDataURL(f)}
+ else showToast('⚠️ फक्त PDF किंवा फोटो निवडा')}
+setInterval(function(){var l=document.getElementById('wb-notices-list');if(!l||!l.querySelector('[data-wb-list="notices"]')||typeof loadWebsiteData!=='function')return;
+ var n=loadWebsiteData().notices||[];Array.prototype.forEach.call(l.children,function(row,i){if(row.querySelector('.gp-att')||!n[i])return;
+  var d=document.createElement('div');d.className='gp-att';d.style.marginTop='6px';var a=n[i].att;
+  d.innerHTML='<label>📎 PDF / फोटो</label> <input type="file" accept="application/pdf,image/*">'+(a?'<div>✅ '+esc(a.name)+' <button type="button" class="btn btn-out">✖ काढा</button></div>':'');
+  d.querySelector('input').onchange=function(){pick(i,this.files[0])};if(a)d.querySelector('button').onclick=function(){set(i)};row.appendChild(d)})},1000);
+/* वेबसाईटवर: त्या सूचनेच्या कार्डमध्ये फोटो / PDF */
+if(typeof window.wbBuildPages==='function'){var build=window.wbBuildPages;
+ var add=function(out){var h=out&&out.pages&&out.pages['notices.html'];if(!h)return out;var n=loadWebsiteData().notices||[],at=0;
+  n.forEach(function(x){var s=h.indexOf('<div class="notice-card">',at);if(s<0)return;var e=h.indexOf('</p></div>',s);if(e<0)return;e+=4;at=e;var a=x.att;if(!a||!/^data:(image\/jpeg|application\/pdf);base64,[A-Za-z0-9+\/=]+$/.test(a.data))return;
+   var t=a.data.indexOf('data:image')===0?'<img src="'+a.data+'" alt="'+esc(a.name)+'" style="max-width:100%;height:auto;margin-top:8px">':'<div style="margin-top:8px"><a href="'+a.data+'" download="'+esc(a.name)+'">📄 '+esc(a.name)+' (PDF डाउनलोड)</a></div>';
+   h=h.slice(0,e)+t+h.slice(e);at=e+t.length});out.pages['notices.html']=h;return out};
+ window.wbBuildPages=function(){var o=build.apply(this,arguments);return o&&o.then?o.then(add):add(o)}}
+})();

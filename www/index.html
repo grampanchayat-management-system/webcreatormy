@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="mr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#14532d">
+<title>ग्रामपंचायत वेबसाईट</title>
+<style>
+html,body{margin:0;min-height:100%;background:#14532d;font-family:'Noto Sans Devanagari',Mangal,Arial,sans-serif}
+#gps{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;color:#fff}
+.box{max-width:430px;width:100%;background:#fff;color:#222;border-radius:16px;padding:20px}
+.box h2{margin:0 0 10px;color:#14532d;font-size:19px;text-align:center}
+.box p{font-size:13.5px;line-height:1.7;margin:6px 0 12px}
+input,textarea,select{width:100%;box-sizing:border-box;padding:11px;border:1.5px solid #c9d1e0;border-radius:9px;font-size:16px;margin:3px 0 10px;font-family:inherit;color:#111}
+button{width:100%;padding:12px;border:0;border-radius:10px;background:#e65100;color:#fff;font-size:16px;font-weight:700;margin-top:4px}
+button.alt{background:#eef4ff;color:#14532d;border:1px solid #6d8fd1;font-size:14px}
+.mc{background:#eef4ff;border:1.5px dashed #6d8fd1;border-radius:10px;padding:10px;margin-bottom:12px;text-align:center}
+.mc b{display:block;font-size:24px;letter-spacing:2px;color:#14532d;user-select:all}
+#err{color:#c62828;font-size:13px;min-height:20px}
+</style>
+</head>
+<body>
+<div id="gps">⏳ लोड होत आहे…</div>
+<script src="lib/xlsx.core.min.js"></script>
+<script src="qrcode.bundle.js"></script>
+<script src="html2canvas.bundle.js"></script>
+<script src="nacl.bundle.js"></script>
+<script src="platform-web.js"></script>
+<script src="menu.js"></script>
+<script src="autosync.js"></script>
+<script src="pay-config.js"></script>
+<script src="register.js"></script>
+<script>
+(function () {
+  /* वेबसाईट ॲप Key: विक्रेत्याच्या खाजगी की ने केलेली सही. इथे फक्त तपासणारी public key आहे. */
+  var APP_PUB = '3iqxKzXMNoE1Nh2wYCHtbpS4GPUXgTWrIMy0U8a9SCI=';
+  var box = document.getElementById('gps');
+  function norm(k) { return String(k || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
+  function unb32(s) { var A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567', o = [], b = 0, v = 0; for (var i = 0; i < s.length; i++) { var x = A.indexOf(s[i]); if (x < 0) return null; v = ((v << 5) | x) & 4095; b += 5; if (b >= 8) { b -= 8; o.push((v >> b) & 255); } } return new Uint8Array(o); }
+  /* key मधून GP माहिती वाचणे; सही चुकीची किंवा दुसऱ्या मोबाईलची असल्यास null */
+  function keyInfo(key) {
+    try {
+      var mc = GPWeb.deviceId(), p = String(key || '').toUpperCase().replace(/\s/g, '').split('-');
+      if (!mc || p.length !== 4 || p[0] !== 'APP3' || p[1] !== mc) return null;
+      var pub = atob(APP_PUB), k = new Uint8Array(pub.length); for (var i = 0; i < pub.length; i++) k[i] = pub.charCodeAt(i);
+      var sig = unb32(p[3]), data = unb32(p[2]);
+      if (!sig || !data || !nacl.sign.detached.verify(new TextEncoder().encode('GPAPP3|' + mc + '|' + p[2]), sig, k)) return null;
+      var x = JSON.parse(new TextDecoder().decode(data));
+      return x[0] && x[1] && x[2] ? { gp: x[0], tal: x[1], dist: x[2], state: x[3], user: x[4] || '' } : null;
+    } catch (e) { return null; }
+  }
+  function installStore() {
+    var store = window.__GP_DISK || (window.__GP_DISK = {}), ipc = window.require('electron').ipcRenderer;
+    function persist() { try { ipc.sendSync('gp-data-save', store); } catch (e) {} }
+    var has = function (k) { return Object.prototype.hasOwnProperty.call(store, k); };
+    var mine = function () { return Object.keys(store).filter(function (k) { return k.indexOf(PRE) === 0; }); };
+    var shim = {
+      getItem: function (k) { return has(PRE + k) ? store[PRE + k] : null; },
+      setItem: function (k, v) { store[PRE + k] = String(v); persist(); },
+      removeItem: function (k) { delete store[PRE + k]; persist(); },
+      clear: function () { mine().forEach(function (k) { delete store[k]; }); persist(); },
+      key: function (i) { var ks = mine(); return ks[i] !== undefined ? ks[i].slice(PRE.length) : null; }
+    };
+    Object.defineProperty(shim, 'length', { get: function () { return mine().length; } });
+    Object.defineProperty(window, 'localStorage', { value: shim, configurable: true });
+  }
+  function masters() { try { return JSON.parse(localStorage.getItem('GP_MASTERS') || '{}') || {}; } catch (e) { return {}; } }
+
+  var PRE = '';
+  function save() { window.require('electron').ipcRenderer.sendSync('gp-data-save', window.__GP_DISK); }
+  function list() { try { return JSON.parse(window.__GP_DISK.MGP_LIST || '[]'); } catch (e) { return []; } }
+  function openGp(g) {
+    PRE = 'G' + g.id + '|';
+    var m = masters();
+    Object.assign(m, { 's-gp': g.v, 's-tal': g.t, 's-dist': g.d, 's-dir-v': g.v, 's-dir-t': g.t, 's-dir-d': g.d, 's-dir-s': g.s });
+    localStorage.setItem('GP_MASTERS', JSON.stringify(m));
+    launch();
+  }
+  function home() {
+    fetch('directory.json').then(function (r) { return r.json(); }).then(function (D) {
+      box.innerHTML = '<div class="box"><h2>🌐 ग्रामपंचायत वेबसाईट Master</h2><div id="ab"><select id="s"></select><select id="d"></select><select id="t"></select><select id="v"></select><button id="add">➕ GP जोडा</button><div id="err"></div></div><div id="l"></div></div>';
+      var ids = ['s', 'd', 't', 'v'], lab = ['राज्य', 'जिल्हा', 'तालुका', 'गाव'], $ = function (i) { return document.getElementById(i); };
+      function fill(n) {
+        var o = D; for (var j = 0; j < n; j++) o = o && o[$(ids[j]).value];
+        var a = !o ? [] : n < 3 ? Object.keys(o) : o.filter(function (x) { return x[2]; }).map(function (x) { return x[0]; });
+        for (var q = n; q < 4; q++) { $(ids[q]).innerHTML = ''; $(ids[q]).add(new Option(lab[q] + ' निवडा', '')); }
+        a.sort().forEach(function (x) { $(ids[n]).add(new Option(x, x)); });
+      }
+      fill(0); [0, 1, 2].forEach(function (n) { $(ids[n]).onchange = function () { fill(n + 1); }; });
+      list().forEach(function (g) { var b = document.createElement('button'); b.className = 'alt'; b.textContent = g.v + ' — ता. ' + g.t + ', जि. ' + g.d; b.onclick = function () { openGp(g); }; $('l').appendChild(b); });
+      $('add').onclick = function () {
+        var g = { id: Date.now().toString(36), s: $('s').value, d: $('d').value, t: $('t').value, v: $('v').value };
+        if (!g.v) { $('err').textContent = 'राज्य, जिल्हा, तालुका आणि गाव निवडा.'; return; }
+        var l = list(), old = l.filter(function (x) { return x.v === g.v && x.t === g.t && x.d === g.d; })[0];
+        if (!old) { l.push(g); window.__GP_DISK.MGP_LIST = JSON.stringify(l); save(); }
+        openGp(old || g);
+      };
+      GPMenu({ add: [$('ab')], list: [$('l')], cards: function () { return Array.from($('l').children); },
+        items: function () { return list().map(function (g) { return { id: g.id, name: g.v, tal: g.t, dist: g.d }; }); },
+        pdf: function (h) { window.require('electron').ipcRenderer.send('print-html', { html: h, fileName: 'GP-Report', pageSize: 'A4' }); } });
+      GPSync({
+        editing: function () { return PRE !== ''; },
+        list: function () { return list().map(function (g) { return { id: g.id, name: g.v, tal: g.t, dist: g.d, state: g.s }; }); },
+        add: function (x) { var l = list(), id = (Date.now() + l.length).toString(36); l.push({ id: id, s: x.state, d: x.dist, t: x.tal, v: x.name }); window.__GP_DISK.MGP_LIST = JSON.stringify(l); save(); return id; },
+        read: function (id) { var p = 'G' + id + '|', o = {}, d = window.__GP_DISK; Object.keys(d).forEach(function (k) { var n = k.slice(p.length); if (k.indexOf(p) === 0 && (n === 'GP_WEBSITE' || n.indexOf('GP_PAGE_') === 0)) o[n] = d[k]; }); return JSON.stringify(o); },
+        write: function (id, json) { if (PRE !== '') return false; var o = JSON.parse(json); Object.keys(o).forEach(function (k) { window.__GP_DISK['G' + id + '|' + k] = o[k]; }); save(); return true; },
+        done: function () { setTimeout(function () { if (PRE === '') location.reload(); }, 1500); }
+      }, box.firstElementChild.firstElementChild);
+    });
+  }
+  function launch() {
+    box.textContent = '⏳ लोड होत आहे…';
+    fetch('app.html').then(function (r) { if (!r.ok) throw new Error('app.html ' + r.status); return r.text(); }).then(function (h) {
+      var i = h.lastIndexOf('</body>');
+      h = h.slice(0, i) + '<script src="website-only.js"><\/script>' + h.slice(i);
+      document.open(); document.write(h); document.close();
+    }).catch(function (e) { box.textContent = '⚠️ सुरू करता आले नाही: ' + e.message; });
+  }
+  GPWeb.boot().then(function () { installStore(); home(); });
+})();
+</script>
+</body>
+</html>
