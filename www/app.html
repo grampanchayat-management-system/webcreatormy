@@ -4955,5 +4955,24 @@ window.addEventListener('load',function(){hook();setTimeout(gate,800);});
 })();
 </script>
 <script src="website-sync.js"></script>
-<script src="gp-addons.js"></script></body>
+<script src="gp-addons.js"></script><script src="img-shrink.js"></script><script id="gp-n8reg-rowheight">
+/* नमुना ८ रजिस्टर: ओळींची उंची वाढवणे (स्क्रीन व प्रिंट दोन्ही) */
+(function () {
+  var ROW_MM = 11, MIN_MM = 7; /* एका नोंदीची किमान उंची; उंची बदलण्यासाठी हे आकडे बदला */
+  var f = window.renderN8Register;
+  if (typeof f !== 'function') return;
+  window.renderN8Register = function () {
+    var r = f.apply(this, arguments);
+    Array.prototype.forEach.call(document.querySelectorAll('#n8-reg-doc tbody.rec-grp'), function (g) {
+      var h = Math.max(MIN_MM, ROW_MM / (g.rows.length || 1));
+      Array.prototype.forEach.call(g.rows, function (tr) {
+        tr.style.height = h + 'mm';
+        Array.prototype.forEach.call(tr.cells, function (td) { td.style.setProperty('padding-top', '4px', 'important'); td.style.setProperty('padding-bottom', '4px', 'important'); });
+      });
+    });
+    return r;
+  };
+})();
+</script>
+</body>
 </html>

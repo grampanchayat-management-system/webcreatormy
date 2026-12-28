@@ -45,7 +45,27 @@
   function setState(c, rev, pages) { localStorage.setItem(STATE, JSON.stringify({ repo: c.user + '/' + c.repo, rev: rev, pages: pages })); }
   function b64(s) { var u = new TextEncoder().encode(s), o = ''; for (var i = 0; i < u.length; i += 32768) o += String.fromCharCode.apply(null, u.subarray(i, i + 32768)); return btoa(o); }
   function unb64(s) { var b = atob(String(s).replace(/\s/g, '')), u = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return new TextDecoder().decode(u); }
-  function note(t) { var e = document.getElementById('gp-sync-note'); if (e) e.textContent = t; }
+  function note(t) { var e = document.getElementById('gp-sync-note'); if (e) e.textContent = t; box('sub', t, /^⚠/.test(t)); }
+  /* प्रकाशनाची स्थिती होमसह कोणत्याही पानावर दिसणारी चौकट */
+  function box(id, t, bad) {
+    var b = document.getElementById('gp-pub-box');
+    if (!b) {
+      if (!t) return;
+      b = document.createElement('div'); b.id = 'gp-pub-box';
+      b.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:80px;z-index:100000;width:min(520px,92vw);box-sizing:border-box;background:#fff;border:2px solid #14532d;border-radius:10px;box-shadow:0 6px 24px #0004;padding:12px 40px 12px 14px;font-size:14px;font-weight:700';
+      b.innerHTML = '<button type="button" aria-label="बंद" style="position:absolute;top:6px;right:8px;border:0;background:none;font-size:18px;cursor:pointer">✖</button><div id="gp-pub-main"></div><div id="gp-pub-sub" style="margin-top:4px"></div>';
+      b.firstChild.onclick = function () { b.remove(); };
+      document.body.appendChild(b);
+    }
+    var e = b.querySelector('#gp-pub-' + id); e.textContent = t || ''; e.style.color = bad ? '#c62828' : '#14532d';
+  }
+  function watchStatus() {
+    var f = window.wbStatus;
+    if (typeof f !== 'function' || f.__box) return;
+    var w = function (t, bad) { if (String(t).indexOf('GitHub repository तपासत') >= 0) box('sub', ''); box('main', t, bad); return f.apply(this, arguments); };
+    w.__box = 1; window.wbStatus = w;
+  }
+  setInterval(watchStatus, 500);
 
   /* प्रकाशित झाल्यावर माहिती फाईल अद्ययावत करणे */
   function upload(c) {

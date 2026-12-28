@@ -147,6 +147,7 @@ function draw() {
     if (tx) { tx.contentEditable = 'plaintext-only'; tx.oninput = function () { e.text = tx.innerText; }; }
     c.appendChild(b);
   });
+  var pubBtn = $('pb-pub'); if (pubBtn) pubBtn.style.display = /^(batmipatra|news-channel)$/.test(cur.id) ? 'none' : ''; var at = $('pb-add-top'); if (at) { at.style.display = /^(batmipatra|news-channel)$/.test(cur.id) ? '' : 'none'; at.textContent = cur.id === 'batmipatra' ? '➕ नवीन बातमी (वर)' : '➕ नवीन व्हिडिओ (वर)'; }
   drawCols(c);
   props();
 }
@@ -212,7 +213,7 @@ function gh(path, method, body) {
 function put(path, b64, tries) {
   return gh(path).then(function (r) { if (r.status === 404) return {}; if (!r.ok) throw new Error('GitHub ' + r.status); return r.json(); }).then(function (old) {
     return gh(path, 'PUT', { message: 'page: ' + path, content: b64, sha: old.sha }).then(function (r) {
-      if (r.status === 409 && (tries || 0) < 3) return put(path, b64, (tries || 0) + 1);
+      if ((r.status === 409 || r.status === 422) && (tries || 0) < 8) return new Promise(function (ok) { setTimeout(ok, Math.min(1500 * ((tries || 0) + 1), 10000)); }).then(function () { return put(path, b64, (tries || 0) + 1); });
       if (!r.ok) throw new Error('GitHub ' + r.status);
     });
   });
@@ -220,7 +221,8 @@ function put(path, b64, tries) {
 function del(path) { return gh(path).then(function (r) { return r.ok ? r.json().then(function (o) { return gh(path, 'DELETE', { message: 'delete ' + path, sha: o.sha }); }) : null; }); }
 var b64 = function (s) { return btoa(unescape(encodeURIComponent(s))); };
 var MENU = [['index', 'मुख्य पान'], ['panch-info', 'पंचायतीची माहिती'], ['documents', 'शासकीय योजना'], ['notices', 'नोटीस बोर्ड'], ['rti', 'माहिती अधिकार'], ['gallery', 'फोटो गॅलरी'], ['tax', 'मालमत्ता कर'], ['projects', 'प्रकल्प'], ['contact', 'संपर्क']];
-var MENUJS = "fetch('custom-pages.json?t='+Date.now()).then(function(r){return r.json()}).then(function(l){var m=document.querySelector('.menu');if(m)l.forEach(function(p){var a=document.createElement('a');a.href=p.id+'.html';a.textContent=p.menu;m.appendChild(a)})}).catch(function(){});";
+function menuJs(l) { return "(function(){var m=document.querySelector('.menu');if(!m)return;var s=document.createElement('style');s.textContent='html body .menu{display:flex;flex-wrap:wrap;justify-content:center;gap:6px!important;padding:6px!important}html body .menu a{border:1px solid rgba(255,255,255,.75)!important;border-radius:6px;margin:0!important;padding:6px 10px!important}';document.head.appendChild(s);" + "(" + JSON.stringify(l) + ").forEach(function(p){var h=p.id+'.html';if(m.querySelector('a[href=\"'+h+'\"]'))return;var a=document.createElement('a');a.href=h;a.textContent=p.menu;m.appendChild(a)});" + "var f=function(u){return (u.split(/[?#]/)[0].split('/').pop()||'index').replace(/\\.html$/,'')},here=f(location.pathname);var bg='';for(var e=m;e;e=e.parentElement){var c=getComputedStyle(e).backgroundColor;if(c&&c!=='transparent'&&c!=='rgba(0, 0, 0, 0)'){bg=c;break}}m.querySelectorAll('a').forEach(function(a){if(f(a.getAttribute('href')||'')!==here)return;var fg=getComputedStyle(a).color;a.style.setProperty('background',fg,'important');a.style.setProperty('color',bg||'#e65100','important');a.style.setProperty('font-weight','700','important');a.setAttribute('aria-current','page')});})();"; }
+function putList(l) { return put('custom-pages.json', b64(JSON.stringify(l))).then(function () { return put('custom-menu.js', b64(menuJs(l))); }); }
 /* प्रकाशित जुन्या पानाचाच मथळा, लोगो, थीम, मेनू व फूटर वापरणे */
 function template() {
   if (!val('wb-gh-token') || !val('wb-gh-user') || !val('wb-gh-repo')) return Promise.resolve(null);
@@ -231,13 +233,52 @@ function themed(tpl, p, content, script) {
   var d = new DOMParser().parseFromString(tpl, 'text/html'), h = d.querySelector('.top-header'), c = d.querySelector('.container');
   if (!h || !c) return null;
   var imgs = Array.prototype.slice.call(h.querySelectorAll('img'));
-  h.textContent = (p.title || p.menu) + ' – ग्रामपंचायत ' + val('s-gp');
+  h.textContent = (p.title || p.menu) + (p.full ? '' : ' – ग्रामपंचायत ' + val('s-gp'));
   imgs.reverse().forEach(function (i) { h.insertBefore(i, h.firstChild); });
   c.innerHTML = content;
   d.title = p.menu;
   Array.prototype.forEach.call(d.querySelectorAll('script[src="custom-menu.js"]'), function (n) { n.remove(); });
   d.body.insertAdjacentHTML('beforeend', script);
   return '<!DOCTYPE html>' + d.documentElement.outerHTML;
+}
+/* बातमीपत्र व न्यूज चॅनेलचा वर्तमानपत्र / TV सारखा लूक. संपादकातील घटकांवरून पान बनते. */
+var EMPTY = /^(बातमीचे शीर्षक व दिनांक|येथे बातमी लिहा|व्हिडिओचे नाव व दिनांक|शीर्षक|येथे मजकूर लिहा)$/;
+function newsBody(p, srcs) {
+  var els = p.els.map(function (e, i) { return { e: e, src: srcs[i] || e.data || '', t: EMPTY.test(String(e.text || '').trim()) ? '' : String(e.text || '').trim() }; })
+    .sort(function (a, b) { return a.e.y - b.e.y || a.e.x - b.e.x; });
+  var today = new Date().toLocaleDateString('mr-IN', { day: 'numeric', month: 'long', year: 'numeric', weekday: 'long' });
+  var tick = function (l) { return l.length ? '<div class="nw-tk"><b>ताज्या</b><marquee>' + l.map(esc).join(' &nbsp;●&nbsp; ') + '</marquee></div>' : ''; };
+  var css = '<style>.nw{max-width:1100px;margin:0 auto;text-align:left;color:#111}.nw *{box-sizing:border-box}.nw img{width:100%;display:block}.nw-tk{display:flex;align-items:center;background:#111;color:#fff;margin:10px 0}.nw-tk b{background:#c00;padding:8px 14px}.nw-tk marquee{flex:1;padding:0 8px}.nw p{white-space:pre-line;line-height:1.7;margin:8px 0}.nw-g{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:18px}';
+  if (p.id === 'batmipatra') {
+    var st = [], c = null, lead = function () { c = { h: '', img: [], tx: [] }; st.push(c); };
+    els.forEach(function (x) {
+      var t = x.e.t;
+      if (t === 'title' || t === 'sub' || (t === 'text' && x.e.h <= 70)) { lead(); c.h = x.t; return; }
+      if (!c) lead();
+      if (t === 'image' && x.src) c.img.push(x.src); else if (x.t && t === 'text') c.tx.push(x.t);
+    });
+    st = st.filter(function (s) { return s.h || s.img.length || s.tx.length; });
+    var row = function (s, i) {
+      var title = esc(s.h || (s.tx[0] || 'बातमी').slice(0, 80)), id = 'np' + i;
+      return '<label class="np-r" for="' + id + '">' + (s.img[0] ? '<img src="' + esc(s.img[0]) + '" alt="">' : '<span class="np-no">📰</span>') + '<span><b>' + title + '</b></span></label>' +
+        '<input type="checkbox" class="np-c" id="' + id + '"><div class="np-full"><label class="np-back" for="' + id + '">← मागे</label><article><h2>' + title + '</h2>' +
+        s.img.map(function (u) { return '<img src="' + esc(u) + '" alt="">'; }).join('') + s.tx.map(function (t) { return '<p>' + esc(t) + '</p>'; }).join('') + '</article></div>';
+    };
+    return css + '.np{background:#fff;padding:0 14px}.np-m{text-align:center;background:#1d5fd6;color:#fff;margin:0 -14px;padding:12px}.np-m h1{font-size:clamp(22px,5vw,38px);margin:0;color:#fff}.np-m span{font-size:13px}.np-r{display:flex;gap:14px;padding:14px 0;border-bottom:1px solid #ddd;cursor:pointer;align-items:flex-start}.np-r img,.np-no{width:34%;max-width:240px;aspect-ratio:16/10;object-fit:cover;border-radius:12px;flex:none}.np-no{display:flex;align-items:center;justify-content:center;background:#e8eefc;font-size:32px}.np-r small{display:block;color:#1d5fd6;font-weight:700}.np-r b{display:block;font-size:clamp(16px,3.6vw,24px);line-height:1.45}.np-c{display:none}.np-full{display:none;position:fixed;inset:0;z-index:99999;background:#fff;overflow:auto}.np-c:checked+.np-full{display:block}.np-back{display:block;position:sticky;top:0;background:#1d5fd6;color:#fff;padding:14px;font-weight:700;cursor:pointer}.np-full article{max-width:760px;margin:0 auto;padding:14px}.np-full h2{font-size:clamp(22px,4.5vw,32px);line-height:1.4;margin:0 0 12px;color:#111}.np-full img{border-radius:10px;margin-bottom:10px}.np-full p{font-size:18px}</style>' +
+      '<div class="nw np"><div class="np-m"><h1>' + esc(p.menu) + '</h1><span>' + today + '</span></div>' + tick(st.map(function (s) { return s.h; }).filter(Boolean)) +
+      (st.length ? st.map(row).join('') : '<p>लवकरच बातम्या येतील.</p>') + '</div>';
+  }
+  var vids = [];
+  els.forEach(function (x) {
+    if (x.e.t !== 'video') return;
+    var m = String(x.e.url || '').match(/(?:youtu\.be\/|v=|shorts\/|embed\/|live\/)([\w-]{11})/); if (!m) return;
+    var cap = els.filter(function (y) { return y.e.t === 'text' && y.t && y.e.y >= x.e.y + x.e.h - 20 && y.e.y <= x.e.y + x.e.h + 90 && Math.abs(y.e.x - x.e.x) < 100; })[0];
+    vids.push({ id: m[1], t: cap ? cap.t : '' });
+  });
+  var card = function (v) { return '<figure><div class="tv-f"><iframe src="https://www.youtube.com/embed/' + v.id + '" title="' + esc(v.t || p.menu) + '" allowfullscreen loading="lazy"></iframe></div>' + (v.t ? '<figcaption>' + esc(v.t) + '</figcaption>' : '') + '</figure>'; };
+  return css + '.tv{background:#0b1020;color:#fff;padding:14px;border-radius:10px}.tv-h{display:flex;flex-wrap:wrap;align-items:center;gap:10px;background:linear-gradient(90deg,#b00000,#e00000 55%,#0d2b5e);padding:12px 16px;border-bottom:4px solid #ffcc00}.tv-h h1{font-size:clamp(20px,4.5vw,34px);margin:0;flex:1;color:#fff}.tv-h span{font-size:13px}.tv figure{margin:0;background:#151c33;border-radius:8px;overflow:hidden}.tv-f{aspect-ratio:16/9}.tv iframe{width:100%;height:100%;border:0;display:block}.tv figcaption{padding:10px 12px;font-weight:700;border-left:5px solid #e00000}.tv h2{font-size:18px;color:#ffcc00;margin:18px 0 10px}.tv-m figcaption{font-size:20px}</style>' +
+    '<div class="nw tv"><div class="tv-h"><h1>📺 ' + esc(p.menu) + '</h1><span>' + today + '</span></div>' + tick(vids.map(function (v) { return v.t; }).filter(Boolean)) +
+    (vids.length ? '<div class="tv-m">' + card(vids[0]) + '</div>' + (vids.length > 1 ? '<h2>आणखी व्हिडिओ</h2><div class="nw-g">' + vids.slice(1).map(card).join('') + '</div>' : '') : '<p>लवकरच व्हिडिओ येतील.</p>') + '</div>';
 }
 function pageHtml(p, srcs, tpl) {
   var body = '<div id="w" style="width:' + W + 'px;margin:0 auto;' + (p.bg !== '#ffffff' ? 'background:' + p.bg : '') + '">' +
@@ -246,12 +287,18 @@ function pageHtml(p, srcs, tpl) {
     (p.cols || []).map(function (x) { return '<div style="position:absolute;top:0;bottom:0;width:2px;background:#cbd5e1;left:' + (x - 1) + 'px"></div>'; }).join('') +
     p.els.map(function (e, i) { return '<div style="' + pos(e) + '">' + inner(e, e.imgs || e.t === 'card' ? (srcs[i] ? [].concat(srcs[i]) : []) : srcs[i], true) + '</div>'; }).join('') + '</div></div>';
   var script = '<script>function f(){var w=document.getElementById("w"),b=w.parentNode,c=getComputedStyle(b);w.style.zoom=Math.min(1,(b.clientWidth-parseFloat(c.paddingLeft)-parseFloat(c.paddingRight))/' + W + ')}addEventListener("resize",f);f();document.querySelectorAll(".sl").forEach(function(s){setInterval(function(){s.scrollTo({left:s.scrollLeft+s.clientWidth>=s.scrollWidth-5?0:s.scrollLeft+s.clientWidth,behavior:"smooth"})},3500)})<\/script><script src="custom-menu.js"><\/script>';
+  if (p.id === 'batmipatra' || p.id === 'news-channel') { body = newsBody(p, srcs); script = '<script src="custom-menu.js"><\/script><scr' + 'ipt>if(/[?&]app=1/.test(location.search))document.head.insertAdjacentHTML("beforeend","<style>.top,.menu{display:none!important}</style>")</scr' + 'ipt>'; }
   var old = tpl && themed(tpl, p, body, script);
   if (old) return old;
   return '<!DOCTYPE html><html lang="mr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' + esc(p.menu) + '</title><style>body{margin:0;font-family:"Noto Sans Devanagari",Mangal,sans-serif}.top{background:#14532d;color:#fff;text-align:center;padding:12px;font-size:22px;font-weight:700}.menu{display:flex;flex-wrap:wrap;justify-content:center;background:#e65100}.menu a{color:#fff;text-decoration:none;padding:9px 12px}</style></head><body>' +
-    '<div class="top">' + esc(p.title || p.menu) + ' – ग्रामपंचायत ' + esc(val('s-gp')) + '</div><div class="menu">' + MENU.map(function (m) { return '<a href="' + m[0] + '.html">' + m[1] + '</a>'; }).join('') + '</div><div>' + body + '</div>' + script + '</body></html>';
+    '<div class="top">' + esc(p.title || p.menu) + (p.full ? '' : ' – ग्रामपंचायत ' + esc(val('s-gp'))) + '</div><div class="menu">' + MENU.map(function (m) { return '<a href="' + m[0] + '.html">' + m[1] + '</a>'; }).join('') + '</div><div>' + body + '</div>' + script + '</body></html>';
 }
+var publishing = null;
 function publish() {
+  if (!publishing) publishing = Promise.resolve(publishOnce()).then(function () { publishing = null; }, function (e) { publishing = null; throw e; });
+  return publishing;
+}
+function publishOnce() {
   if (window.__gpDemo && !(window.__gpWebOk && window.__gpWebOk(mc))) { if (window.gpWebPayOpen) window.gpWebPayOpen(); return Promise.resolve(); }
   if (!val('wb-gh-token') || !val('wb-gh-user') || !val('wb-gh-repo')) { msg('❌ आधी Website विभागात GitHub जोडणी भरा'); return Promise.resolve(); }
   var list = pages.filter(function (p) { return p.menu.trim(); }), chain = Promise.resolve();
@@ -268,9 +315,9 @@ function publish() {
     });
     chain = chain.then(function () { return put(p.id + '.html', b64(pageHtml(p, srcs, tpl))); });
   });
-  return chain.then(function () { return put('custom-pages.json', b64(JSON.stringify(list.filter(function (p) { return !p.hidden; }).map(function (p) { return { id: p.id, menu: p.menu }; })))); })
-    .then(function () { return put('custom-menu.js', b64(MENUJS)); })
-    .then(function () { msg('✅ पाने वेबसाईटवर गेली (२-३ मिनिटांत दिसतील)'); }, function (e) { msg('❌ ' + e.message); });
+  return chain.then(function () { return putList(list.filter(function (p) { return !p.hidden; }).map(function (p) { return { id: p.id, menu: p.menu }; })); })
+    
+    .then(function () { msg('✅ पाने वेबसाईटवर गेली (२-३ मिनिटांत दिसतील)'); if (!$('pb-msg') && window.showToast) window.showToast('✅ बातमीपत्र व न्यूज चॅनेलसह सर्व प्रकाशन पूर्ण झाले'); }, function (e) { msg('❌ ' + e.message); if (!$('pb-msg')) alert('बातमीपत्र / न्यूज चॅनेल पाने वेबसाईटवर गेली नाहीत: ' + e.message); });
 }
 
 /* पान काढणे: संगणकावरून, आणि वेबसाईटवरील फाईल व मेनूतून */
@@ -282,7 +329,7 @@ function removePage(id) {
     if (!r.ok) throw new Error('GitHub ' + r.status);
     return r.json().then(function (o) {
       var l = JSON.parse(decodeURIComponent(escape(atob(o.content.replace(/\s/g, ''))))).filter(function (p) { return p.id !== id; });
-      return put('custom-pages.json', b64(JSON.stringify(l))).then(function () { return del(id + '.html'); });
+      return putList(l).then(function () { return del(id + '.html'); });
     });
   }).then(function () { msg('✅ पान काढले'); }).catch(function (e) { alert('वेबसाईटवरून पान निघाले नाही: ' + e.message); });
 }
@@ -299,11 +346,11 @@ function toggleHidden(id) {
   }); };
   return read().then(function (l) {
     var rest = l.filter(function (x) { return x.id !== id; });
-    if (p.hidden) return put('custom-pages.json', b64(JSON.stringify(rest))).then(function () { alert('पान वेबसाईटच्या मेनूतून लपवले. २-३ मिनिटांत बदल दिसेल.'); });
+    if (p.hidden) return putList(rest).then(function () { alert('पान वेबसाईटच्या मेनूतून लपवले. २-३ मिनिटांत बदल दिसेल.'); });
     return gh(id + '.html').then(function (r) {
       if (r.status === 404) return alert('हे पान अजून वेबसाईटवर गेलेले नाही. पान उघडून "वेबसाईटवर जोडा" दाबा.');
       if (!r.ok) throw new Error('GitHub ' + r.status);
-      return put('custom-pages.json', b64(JSON.stringify(rest.concat({ id: id, menu: p.menu })))).then(function () { return put('custom-menu.js', b64(MENUJS)); }).then(function () { alert('पान पुन्हा मेनूत दाखवले. २-३ मिनिटांत बदल दिसेल.'); });
+      return putList(rest.concat({ id: id, menu: p.menu })).then(function () { alert('पान पुन्हा मेनूत दाखवले. २-३ मिनिटांत बदल दिसेल.'); });
     });
   }).catch(function (e) {
     p.hidden = !p.hidden; localStorage.setItem(PRE + id, JSON.stringify(p));
@@ -340,6 +387,18 @@ function open(id) {
     '<span id="pb-props">अक्षर <input type="number" id="pb-size" min="10" max="90" style="width:60px"> <input type="color" id="pb-color"> पार्श्वरंग <input type="color" id="pb-fill"> ' + B('bold', '<b>B</b>') + B('left', '⬅') + B('center', '↔') + B('right', '➡') + B('copy', 'प्रत') + B('front', 'वर आणा') + B('fit', 'भागात बसवा') + B('del', 'घटक काढा') + B('back', 'मागे पाठवा') + B('border', 'किनार') + B('square', 'कोपरे चौकोनी') + B('img', 'फोटो निवडा') + '<textarea id="pb-content" rows="3" style="width:320px" title="टेबलसाठी रकाने | ने वेगळे करा; दर ओळ = नवीन रांग"></textarea>' + I('label', 'बटण / फाईलवरील नाव') + I('url', 'लिंक https://…') + '</span></div>' +
     '<div style="flex:1;overflow:auto;padding:16px"><div style="width:' + W + 'px;margin:0 auto"><div id="pb-head" style="text-align:center;background:#fff;padding:14px"></div><div id="pb-canvas" style="position:relative;width:' + W + 'px"></div></div></div>';
   document.body.appendChild(root);
+  /* नवीन बातमी / व्हिडिओ सर्वात वर, जुने खाली */
+  var nb = document.createElement('button'); nb.type = 'button'; nb.id = 'pb-add-top'; nb.className = 'btn btn-sf';
+  nb.onclick = function () {
+    if (!cur) return; snap();
+    var news = cur.id === 'batmipatra', gap = news ? 290 : 370;
+    cur.els.forEach(function (e) { e.y += gap; });
+    var el = function (t, x, y, w, h, size, text, bg, color) { return { t: t, x: x, y: y, w: w, h: h, size: size, text: text, bg: bg, color: color, align: 'center', bold: false }; };
+    var fresh = news ? [el('text', 40, 20, 1020, 50, 24, 'बातमीचे शीर्षक व दिनांक', '#fff3e0', '#c62828'), el('image', 40, 80, 360, 210, 16, '', 'transparent', '#111111'), el('text', 420, 80, 640, 210, 18, 'येथे बातमी लिहा', '#ffffff', '#111111')]
+      : [el('video', 40, 20, 500, 285, 16, '', 'transparent', '#111111'), el('text', 40, 315, 500, 50, 18, 'व्हिडिओचे नाव व दिनांक', '#eef4ff', '#111111')];
+    cur.els = fresh.concat(cur.els); sel = fresh[0]; draw(); $('pb-canvas').parentNode.parentNode.scrollTop = 0;
+  };
+  $('pb-list').parentNode.insertBefore(nb, $('pb-list'));
   Array.prototype.forEach.call(root.querySelectorAll('[data-t]'), function (n) {
     n.ondragstart = function (ev) { ev.dataTransfer.setData('text/plain', n.dataset.t); };
     n.onclick = function () { if (cur) place(n.dataset.t, 40, Math.max.apply(null, [10].concat(cur.els.map(function (e) { return e.y + e.h; }))) + 10); };
@@ -377,15 +436,66 @@ function open(id) {
   $('pb-close').onclick = function () { save().then(function () { root.remove(); root = null; }); };
   pages = load(); cur = pages.filter(function (p) { return p.id === id; })[0] || pages[0] || null; if (cur) draw(); else newPage();
 }
+/* ग्राम बातमीपत्र व न्यूज चॅनेल: प्रत्येक ग्रा.पं. च्या नावाने तयार पान */
+function special(id, kind) {
+  var gp = val('s-gp').replace(/^ग्रामपंचायत\s+|\s+ग्रामपंचायत$/g, '');
+  if (!gp) return alert('आधी सेटिंग्समध्ये ग्रामपंचायतीचे (गावाचे) नाव भरा.');
+  var name = gp + ' ग्रामपंचायत ' + kind, k = PRE + id, p = null;
+  try { p = JSON.parse(localStorage.getItem(k)); } catch (e) {}
+  if (!p) {
+    var el = function (t, x, y, w, h, size, text, bg, color) { return { t: t, x: x, y: y, w: w, h: h, size: size, text: text, bg: bg, color: color, align: 'center', bold: t === 'title' || t === 'sub' }; };
+    var els = [];
+    /* आधी 'व्हिडिओ' विभागात जोडलेले व्हिडिओ या पानावर आणणे */
+    var old = [];
+    if (id !== 'batmipatra') try { old = loadWebsiteData().videos || []; } catch (e) {}
+    var slots = []; for (var n = 0; n < Math.max(2, old.length); n++) slots.push(n);
+    slots.forEach(function (i) {
+      if (id === 'batmipatra') { var y = 20 + i * 290; els.push(el('text', 40, y, 1020, 50, 24, 'बातमीचे शीर्षक व दिनांक', '#fff3e0', '#c62828'), el('image', 40, y + 60, 360, 210, 16, '', 'transparent', '#111111'), el('text', 420, y + 60, 640, 210, 18, 'येथे बातमी लिहा', '#ffffff', '#111111')); }
+      else { var x = 40 + (i % 2) * 520, vy = 20 + Math.floor(i / 2) * 370, o = old[i] || {}; var v = el('video', x, vy, 500, 285, 16, '', 'transparent', '#111111'); v.url = o.url || ''; els.push(v, el('text', x, vy + 295, 500, 50, 18, o.title || 'व्हिडिओचे नाव व दिनांक', '#eef4ff', '#111111')); }
+    });
+    p = { id: id, w: W, menu: name, title: name, sub: '', bg: '#ffffff', els: els };
+  }
+  p.menu = p.title = name; p.full = true;
+  localStorage.setItem(k, JSON.stringify(p)); open(id);
+}
 window.gpPageBuilder = open;
 var t = setInterval(function () {
   var pg = $('pg-website');
   if (pg && !$('pb-open')) { var d = document.createElement('div'); d.style.cssText = 'display:flex;justify-content:flex-end;margin-bottom:8px'; d.innerHTML = '<button type="button" id="pb-open" class="btn btn-sf">➕ नवीन पान जोडा</button>'; pg.insertBefore(d, pg.firstChild); $('pb-open').onclick = function () { open(); }; var l = document.createElement('div'); l.id = 'pb-saved'; l.style.marginBottom = '10px'; pg.insertBefore(l, d.nextSibling); }
+  if (pg && !$('pb-news')) { var n = document.createElement('div'); n.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-bottom:8px';
+    [['pb-news', '📰 ग्रामपंचायत बातमीपत्र', 'batmipatra', 'बातमीपत्र'], ['pb-tv', '📺 ग्रामपंचायत न्यूज चॅनेल', 'news-channel', 'न्यूज चॅनेल']].forEach(function (a) { var b = document.createElement('button'); b.type = 'button'; b.id = a[0]; b.className = 'btn btn-sf'; b.textContent = a[1]; b.onclick = function () { special(a[2], a[3]); }; n.appendChild(b); }); pg.insertBefore(n, pg.firstChild); }
   renderList();
-  var f = window.wbPublish;
-  if (typeof f === 'function' && f.__gpw && !f.__pb) {
-    var w = function () { var r = f.apply(this, arguments); Promise.resolve(r).then(function () { return new Promise(function (ok) { setTimeout(ok, r && r.then ? 0 : 20000); }); }).then(load).then(function (d) { if (d && d.length && !(window.__gpDemo && !(window.__gpWebOk && window.__gpWebOk(mc)))) { pages = d; return publish(); } }); return r; };
-    w.__gpw = 1; w.__pb = 1; window.wbPublish = w;
+  /* बातमीपत्र, न्यूज चॅनेल व इतर नवीन पाने हा वेबसाईटचाच भाग: मुख्य प्रकाशनाच्या फाईल यादीतच जोडणे */
+  var build = window.wbBuildPages, assets = window.wbListStaticAssets;
+  if (typeof build === 'function' && typeof assets === 'function' && !window.__pbMerged) {
+    var tpl = null;
+    window.wbBuildPages = function () { var r = build.apply(this, arguments); tpl = (r && r.pages && r.pages['projects.html']) || null; return r; };
+    window.wbListStaticAssets = function () {
+      var out = assets.apply(this, arguments), extra = pageFiles(tpl), have = {};
+      extra.forEach(function (f) { have[f.path] = 1; });
+      return out.filter(function (f) { return !have[f.path]; }).concat(extra);
+    };
+    window.__pbMerged = 1;
   }
 }, 1000);
+function pageFiles(tpl) {
+  var list = load().filter(function (p) { return p.menu.trim(); }), out = [];
+  if (!list.length) return out;
+  var file = function (path, content, isText) { out.push({ path: path, content: content, isText: isText }); };
+  list.forEach(function (p) {
+    var srcs = [];
+    p.els.forEach(function (e, i) {
+      if (e.imgs) { srcs[i] = e.imgs.map(function (d, k) { var n = 'pages/' + p.id + '-' + i + '-' + k + '.webp'; file(n, d.split(',')[1], false); return n; }); return; }
+      if (!e.data) return;
+      var ext = ((e.name || '').match(/\.[a-z0-9]{1,6}$/i) || ['.bin'])[0].toLowerCase();
+      srcs[i] = 'pages/' + p.id + '-' + i + ext;
+      file(srcs[i], e.data.split(',')[1], false);
+    });
+    file(p.id + '.html', pageHtml(p, srcs, tpl), true);
+  });
+  var menu = list.filter(function (p) { return !p.hidden; }).map(function (p) { return { id: p.id, menu: p.menu }; });
+  file('custom-pages.json', JSON.stringify(menu), true);
+  file('custom-menu.js', menuJs(menu), true);
+  return out;
+}
 })();
