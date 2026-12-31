@@ -2,7 +2,7 @@
 (function () {
   window.GP_BUILDER = true;
   var st = document.createElement('style');
-  st.textContent = '.hdr,.navbar,.nav,#gp-demo-chip,#gp-gate{display:none!important}' +
+  st.textContent = '#gpw-home,#gpw-web{display:none!important}.hdr,.navbar,.nav,#gp-demo-chip,#gp-gate{display:none!important}' +
     '#gp-app-top{position:sticky;top:0;z-index:999;display:flex;justify-content:space-between;align-items:center;gap:8px;background:#14532d;color:#fff;padding:10px 12px;font-weight:700}' +
     '#gp-app-top{flex-wrap:wrap}#gp-app-top nav{display:flex;gap:6px}' +
     '#gp-app-top button{border:0;border-radius:8px;padding:8px 10px;background:#ffffff33;color:#fff;font-weight:700}' +
@@ -44,7 +44,8 @@
     var t = document.createElement('span'); t.textContent = '🌐 ग्रामपंचायत ' + (m['s-gp'] || '');
     top.appendChild(t);
     var nav = document.createElement('nav');
-    [['website', '🌐 वेबसाईट', function () { window.showPg('website'); window.loadWebsiteForm(); }],
+    [['home', '🏠 होम', function () { window.showPg('website'); window.loadWebsiteForm(); }],
+     ['website', '🌐 वेबसाईट', function () { window.showPg('website'); window.loadWebsiteForm(); setTimeout(function () { if (window.gpWebTab) window.gpWebTab('web'); }, 20); }],
      ['complaints', '📋 तक्रारी पहा', function () { window.showPg('complaints'); window.wbLoadComplaints(); }]].forEach(function (x, i) {
       var b = document.createElement('button'); b.type = 'button'; b.id = 'gp-tab-' + x[0]; b.textContent = x[1]; if (!i) b.className = 'on';
       b.onclick = function () { nav.querySelectorAll('button').forEach(function (y) { y.className = y === b ? 'on' : ''; }); x[2](); window.scrollTo(0, 0); };
